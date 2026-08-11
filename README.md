@@ -63,10 +63,34 @@ fora do contrato — um token vazado consegue pedir música e mais nada.
 
 ## Rodando
 
+### Do zero, com Docker
+
+Se você não tem nada de pé, a stack inteira sobe junto:
+
+```bash
+cp docker/.env.example docker/.env    # preencha; nada tem padrão de propósito
+docker compose -f docker/compose.example.yml --env-file docker/.env up -d
+```
+
+Depois, três passos que não dão para automatizar porque dependem de você:
+
+1. **Navidrome** em `:4533` — a primeira visita cria o usuário administrador. Crie
+   também um usuário de serviço (ex.: `som-app`) para o app e o gateway.
+2. **Lidarr** em `:8686` — instale o plugin do slskd
+   ([allquiet-hub/Lidarr.Plugin.Slskd](https://github.com/allquiet-hub/Lidarr.Plugin.Slskd)),
+   cadastre o slskd como *indexer* e como *download client*, e aponte a *root
+   folder* para `/data/musicas`. Copie a **API Key** para `docker/.env` e suba o
+   gateway de novo.
+3. **Perfil de qualidade** — o padrão do Lidarr aceita qualquer coisa. Escolha um
+   (MP3-320 é um bom começo) e desligue o upgrade automático, senão ele fica
+   rebaixando e substituindo o que já chegou.
+
+### Com os serviços que você já tem
+
 Você precisa de: **Navidrome** (ou outro servidor Subsonic), **Lidarr** e **slskd**
 já no ar. O gateway roda junto deles; o app roda onde você quiser.
 
-### 1. gateway (na sua rede)
+#### 1. gateway (na sua rede)
 
 ```bash
 cd gateway
@@ -81,7 +105,7 @@ Ou por Docker, com o Dockerfile em `docker/som-gateway.Dockerfile`.
 O gateway precisa **ver a pasta da biblioteca** (`/data/musicas` por padrão): é ele
 quem move o arquivo resgatado e quem apaga o que você manda apagar.
 
-### 2. app
+#### 2. app
 
 ```bash
 npm ci

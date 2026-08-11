@@ -1,0 +1,100 @@
+# Stack completa do Som, para quem quer rodar sem já ter nada de pé.
+#
+#   docker compose -f docker/compose.example.yml --env-file docker/.env up -d
+#
+# Sobe: Navidrome (biblioteca), Lidarr (pedido de álbum), slskd (Soulseek) e o
+# som-gateway. O app Next.js roda por fora — `npm run dev` ou onde você hospedar.
+#
+# Todos compartilham UM volume de dados (`./data` por padrão) porque o import
+# precisa mover arquivo entre pastas: mover entre volumes diferentes vira cópia
+# e, pior, o Lidarr passa a achar que o arquivo não chegou.
+
+# Sem isto o Compose nomeia o projeto pela PASTA — os containers nasceriam
+# `docker-navidrome-1`, o que confunde na hora de olhar logs.
+name: som
+
+services:
+  navidrome:
+    # A tag do Hub NÃO tem o prefixo `v`: `deluan/navidrome:v0.63.2` não existe.
+    image: deluan/navidrome:0.63.2
+    restart: unless-stopped
+    environment:
+      ND_MUSICFOLDER: /music
+      ND_SCANSCHEDULE: 1h
+      ND_LOGLEVEL: info
+      # Deixe o Navidrome CRIAR o primeiro usuário na primeira visita: é a conta
+      # que você usa para entrar no app. Crie depois um usuário de serviço
+      # separado (ex.: `som-app`) para o gateway e para o app.
+      ND_ENABLESHARING: "false"
+    volumes:
+      - ./config/navidrome:/data
+      - ${DATA_DIR:-./data}/musicas:/music:ro
+    ports:
+      - "4533:4533"
+
+  slskd:
+    image: slskd/slskd:latest
+    restart: unless-stopped
+    environment:
+      SLSKD_REMOTE_CONFIGURATION: "true"
+      SLSKD_SLSK_USERNAME: ${SLSKD_SLSK_USERNAME}
+      SLSKD_SLSK_PASSWORD: ${SLSKD_SLSK_PASSWORD}
+      SLSKD_API_KEY: ${SLSKD_API_KEY}
+      SLSKD_USERNAME: ${SLSKD_WEB_USERNAME:-media}
+      SLSKD_PASSWORD: ${SLSKD_WEB_PASSWORD}
+    volumes:
+      - ./config/slskd:/app
+      - ${DATA_DIR:-./data}:/data
+    ports:
+      - "5030:5030"
+      - "50300:50300"
+
+  lidarr:
+    # A branch `nightly` é requisito, não preferência: o plugin do slskd
+    # (allquiet-hub/Lidarr.Plugin.Slskd) só carrega nela.
+    image: ghcr.io/hotio/lidarr:nightly
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      TZ: ${TZ:-America/Sao_Paulo}
+    volumes:
+      - ./config/lidarr:/config
+      - ${DATA_DIR:-./data}:/data
+    ports:
+      - "8686:8686"
+    depends_on:
+      - slskd
+
+  som-gateway:
+    build:
+      context: ..
+      dockerfile: docker/som-gateway.Dockerfile
+    restart: unless-stopped
+    environment:
+      LIDARR_URL: http://lidarr:8686
+      LIDARR_API_KEY: ${LIDARR_API_KEY}
+      SLSKD_URL: http://slskd:5030
+      SLSKD_API_KEY: ${SLSKD_API_KEY}
+      NAVIDROME_INTERNAL_URL: http://navidrome:4533
+      NAVIDROME_USER: ${NAVIDROME_USER}
+      NAVIDROME_PASSWORD: ${NAVIDROME_PASSWORD}
+      SOM_GATEWAY_TOKEN: ${SOM_GATEWAY_TOKEN}
+    # O gateway precisa ver a biblioteca com permissão de ESCRITA: é ele que move
+    # o arquivo resgatado e apaga o que você manda apagar.
+    volumes:
+      - ${DATA_DIR:-./data}:/data
+    ports:
+      - "8787:8787"
+    depends_on:
+      - lidarr
+      - navidrome
+    healthcheck:
+      # 127.0.0.1, não `localhost`: dentro do container `localhost` resolve `::1`
+      # primeiro e o Fastify escuta só em 0.0.0.0 — o container fica "unhealthy"
+      # para sempre, de pé e servindo.
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:8787/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
