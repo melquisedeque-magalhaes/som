@@ -419,9 +419,19 @@ export function buildServer(deps: Deps): FastifyInstance {
     const alvo = decodeCandidateId(body.id);
     if (!alvo) return reply.code(400).send({ error: "id invalido" });
 
+    // Procura em TODAS as variações da busca, não só na principal: com o
+    // fan-out a faixa exibida pode ter vindo de qualquer uma delas, e olhar só
+    // o `searchId` que a tela conhece fazia o download responder 404 para
+    // metade dos resultados.
+    const guardada = userQueries.get(body.searchId);
+    const ids = guardada?.ids ?? [body.searchId];
+    const respostas = (
+      await Promise.all(ids.map((cada) => deps.slskd!.responses(cada).catch(() => [])))
+    ).flat();
+
     // O tamanho vem da resposta da busca, nunca do cliente: com tamanho
     // diferente do arquivo real o Soulseek aborta a transferência em 0%.
-    const arquivo = findFile(await deps.slskd.responses(body.searchId), alvo.username, alvo.filename);
+    const arquivo = findFile(respostas, alvo.username, alvo.filename);
     if (!arquivo) return reply.code(404).send({ error: "faixa nao esta mais na busca" });
 
     await deps.slskd.enqueue(alvo.username, [arquivo]);

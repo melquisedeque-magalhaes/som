@@ -944,6 +944,60 @@ describe("busca de faixa", () => {
     });
   });
 
+  it("baixa faixa que veio de uma VARIAÇÃO, não só da busca principal", async () => {
+    // Regressão real em produção (11/08/2026): com o fan-out a faixa exibida
+    // pode ter vindo de qualquer das 4 variações, e procurar só no `searchId`
+    // que a tela conhece fazia o download responder 404 em metade dos casos.
+    const daVariacao = "p\\Andre\\01 - Acelera e Pisa.mp3";
+    let pedido: { user: string; files: { filename: string; size: number }[] } | null = null;
+    let abertas = 0;
+    const slskd = fakeSlskd({
+      // Ids distintos: as variações são buscas diferentes no slskd.
+      startSearch: async () => (abertas += 1) === 1 ? "principal" : `variacao-${abertas}`,
+      responses: async (id) =>
+        id === "principal"
+          ? []
+          : [
+              {
+                username: "vizinho",
+                hasFreeUploadSlot: true,
+                queueLength: 0,
+                files: [{ filename: daVariacao, size: 4_500_000, bitRate: 320 }],
+              },
+            ],
+      enqueue: async (user, files) => {
+        pedido = { user, files };
+        return {};
+      },
+    });
+    const app = buildServer({
+      lidarr: fakeLidarr(),
+      slskd,
+      token,
+      ...semEspera,
+      downloadsRoot: "/nao-existe-som-teste",
+    });
+
+    // Abrir a busca é o que registra as variações no gateway.
+    const aberta = await app.inject({
+      method: "POST",
+      url: "/tracks/search",
+      headers: auth,
+      payload: { q: "André e Felipe Acelera" },
+    });
+    const { searchId } = aberta.json() as { searchId: string };
+
+    const res = await app.inject({
+      method: "POST",
+      url: "/tracks/download",
+      headers: auth,
+      payload: { id: encodeCandidateId("vizinho", daVariacao), searchId },
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(pedido).toEqual({ user: "vizinho", files: [{ filename: daVariacao, size: 4_500_000 }] });
+  });
+
   it("download de faixa que saiu da busca responde 404 sem enfileirar", async () => {
     let chamou = false;
     const slskd = fakeSlskd({
