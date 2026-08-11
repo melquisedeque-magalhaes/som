@@ -1,0 +1,4 @@
+# O gateway roda na SUA rede, não na Vercel — subir de graça só faria o build
+# compilar TypeScript sem as dependências dele e falhar.
+gateway
+docs
