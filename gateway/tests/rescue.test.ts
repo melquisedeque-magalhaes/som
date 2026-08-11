@@ -194,3 +194,38 @@ describe("deleteFromLibrary com caminho virtual do Navidrome", () => {
     expect(await readdir(join(library, "A", "B"))).toEqual(["01.mp3"]);
   });
 });
+
+describe("deleteFromLibrary — pasta vazia", () => {
+  it("sobe apagando pasta vazia até achar algo, não só um nível", async () => {
+    const { mkdir, writeFile, readdir } = await import("node:fs/promises");
+    const { mkdtemp } = await import("node:fs/promises");
+    const raiz = await mkdtemp(join(tmpdir(), "som-del-"));
+    const album = join(raiz, "Artista", "Album");
+    await mkdir(album, { recursive: true });
+    await writeFile(join(album, "01 - Unica.mp3"), "audio");
+
+    const { deleteFromLibrary } = await import("../src/rescue");
+    const resultado = await deleteFromLibrary({
+      relativePath: "Artista/Album/01 - Unica.mp3",
+      libraryRoot: raiz,
+    });
+
+    expect(resultado.deleted).toBe(1);
+    // Sem subir, o Navidrome seguiria listando o artista sem música nenhuma.
+    expect(await readdir(raiz)).toEqual([]);
+  });
+
+  it("para de subir quando a pasta ainda tem coisa", async () => {
+    const { mkdir, writeFile, readdir, mkdtemp } = await import("node:fs/promises");
+    const raiz = await mkdtemp(join(tmpdir(), "som-del2-"));
+    const album = join(raiz, "Artista", "Album");
+    await mkdir(album, { recursive: true });
+    await writeFile(join(album, "01 - Unica.mp3"), "audio");
+    await writeFile(join(raiz, "Artista", "capa.jpg"), "img");
+
+    const { deleteFromLibrary } = await import("../src/rescue");
+    await deleteFromLibrary({ relativePath: "Artista/Album/01 - Unica.mp3", libraryRoot: raiz });
+
+    expect(await readdir(join(raiz, "Artista"))).toEqual(["capa.jpg"]);
+  });
+});

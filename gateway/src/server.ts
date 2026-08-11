@@ -459,17 +459,35 @@ export function buildServer(deps: Deps): FastifyInstance {
     return result;
   });
 
+  /**
+   * Apaga da biblioteca. Aceita `path` repetido para apagar um álbum inteiro.
+   *
+   * Apagar álbum pelo caminho da PASTA não funciona: o caminho que o Navidrome
+   * reporta é virtual (montado das tags), e a pasta real pode ter outro nome —
+   * `Gabriela Rocha/As melhores mzsicas 2019` nas tags é
+   * `_avulsas/As Melhores Músicas Gospel 2` em disco. O fallback só sabe achar
+   * ARQUIVO pelo nome, então a pasta virtual dava `deleted: 0` em silêncio. Por
+   * isso quem apaga álbum manda a lista de faixas, não a pasta.
+   */
   app.delete("/library", async (request, reply) => {
-    const { path } = (request.query as { path?: string }) ?? {};
-    if (!path) return reply.code(400).send({ error: "path obrigatorio" });
+    const { path } = (request.query as { path?: string | string[] }) ?? {};
+    const caminhos = (Array.isArray(path) ? path : [path]).filter(
+      (cada): cada is string => typeof cada === "string" && cada.length > 0
+    );
+    if (caminhos.length === 0) return reply.code(400).send({ error: "path obrigatorio" });
 
     try {
-      const result = await deleteFromLibrary({
-        relativePath: path,
-        libraryRoot: deps.libraryRoot ?? "/data/musicas",
-      });
-      await deps.notifyNavidrome?.();
-      return result;
+      let deleted = 0;
+      for (const caminho of caminhos) {
+        const parcial = await deleteFromLibrary({
+          relativePath: caminho,
+          libraryRoot: deps.libraryRoot ?? "/data/musicas",
+        });
+        deleted += parcial.deleted;
+      }
+      // Avisa uma vez só: uma varredura por faixa apagada seria martelo.
+      if (deleted > 0) await deps.notifyNavidrome?.();
+      return { deleted, requested: caminhos.length };
     } catch (error) {
       return reply.code(400).send({ error: error instanceof Error ? error.message : "falha ao apagar" });
     }

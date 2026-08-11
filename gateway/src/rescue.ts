@@ -129,11 +129,15 @@ export async function deleteFromLibrary(input: {
   const arquivos = info.isDirectory() ? (await collectAudio(caminhoFinal)).length : 1;
   await rm(caminhoFinal, { recursive: true, force: true });
 
-  // Pasta de artista que ficou vazia é lixo visual no Navidrome.
-  const pai = paiDe(caminhoFinal);
-  if (pai.startsWith(`${raiz}/`)) {
+  // Sobe apagando pasta vazia: apagar a última faixa deixa a pasta do álbum
+  // vazia e, com ela, a do artista. Uma volta só limpava um nível, e o
+  // Navidrome seguia listando o artista sem nenhuma música.
+  let pai = paiDe(caminhoFinal);
+  while (pai.startsWith(`${raiz}/`)) {
     const restante = await lerDir(pai).catch(() => ["algo"]);
-    if (restante.length === 0) await rm(pai, { recursive: true, force: true });
+    if (restante.length > 0) break;
+    await rm(pai, { recursive: true, force: true });
+    pai = paiDe(pai);
   }
 
   return { deleted: arquivos };

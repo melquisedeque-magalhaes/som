@@ -27,17 +27,18 @@ export default function AlbumPage({ params }: { params: Promise<{ id: string }> 
     // O alvo vem explícito porque apagar o álbum manda o caminho da PASTA, que
     // não casa com o caminho de nenhuma faixa — sem isso o álbum continuaria na
     // estante depois de apagado.
-    mutationFn: ({ path }: { path: string; alvo: "faixa" | "album" }) =>
-      api<{ deleted: number }>("/api/library/delete", { method: "POST", body: JSON.stringify({ path }) }),
+    mutationFn: ({ paths }: { paths: string[]; alvo: "faixa" | "album" }) =>
+      api<{ deleted: number }>("/api/library/delete", { method: "POST", body: JSON.stringify({ paths }) }),
     // A faixa sai da tela AGORA, sem esperar o Navidrome. O arquivo já foi
     // apagado do NAS, mas o Navidrome só deixa de listá-lo depois de varrer a
     // biblioteca — invalidar e refazer a busca na hora traz a faixa de volta e
     // parece que o apagar não funcionou.
-    onSuccess: (_resposta, { path, alvo }) => {
+    onSuccess: (_resposta, { paths, alvo }) => {
       let sobraram = 1;
       queryClient.setQueryData<{ album: Album; tracks: Track[] }>(["album", id], (atual) => {
         if (!atual) return atual;
-        const restantes = alvo === "album" ? [] : atual.tracks.filter((faixa) => faixa.path !== path);
+        const restantes =
+          alvo === "album" ? [] : atual.tracks.filter((faixa) => !paths.includes(faixa.path ?? ""));
         sobraram = restantes.length;
         return { ...atual, tracks: restantes };
       });
@@ -121,14 +122,16 @@ export default function AlbumPage({ params }: { params: Promise<{ id: string }> 
         <button
           type="button"
           onClick={() => {
-            const pastaAlbum = tracks[0]?.path?.split("/").slice(0, 2).join("/");
-            if (!pastaAlbum) return;
+            // As faixas, não a pasta: o caminho de pasta que o Navidrome
+            // reporta é virtual e pode não existir em disco.
+            const caminhos = tracks.map((faixa) => faixa.path).filter((cada): cada is string => !!cada);
+            if (caminhos.length === 0) return;
             if (
               confirm(
-                `Apagar "${album.title}" do servidor? Isso remove ${tracks.length} arquivos do NAS. Recuperável por 14 dias no backup do Volume 2.`
+                `Apagar "${album.title}" do servidor? Isso remove ${caminhos.length} arquivos do NAS. Recuperável por 14 dias no backup do Volume 2.`
               )
             ) {
-              apagar.mutate({ path: pastaAlbum, alvo: "album" }, { onSuccess: () => router.replace("/biblioteca") });
+              apagar.mutate({ paths: caminhos, alvo: "album" }, { onSuccess: () => router.replace("/biblioteca") });
             }
           }}
           disabled={apagar.isPending || !tracks[0]?.path}
@@ -142,6 +145,14 @@ export default function AlbumPage({ params }: { params: Promise<{ id: string }> 
           )}
         </button>
       </div>
+
+      {apagar.error && (
+        // Falha de apagar tem de aparecer: sem isto o item saía da tela e ficava
+        // no servidor, e o usuário só descobria na próxima varredura.
+        <p className="text-danger px-5 pb-2 text-sm md:px-9">
+          não deu pra apagar: {(apagar.error as Error).message}
+        </p>
+      )}
 
       <div className="px-5 pb-10 md:px-9">
         <div className="text-muted border-line flex items-center gap-4 border-b px-3 py-2 text-[11px] font-bold tracking-wider">
@@ -194,7 +205,7 @@ export default function AlbumPage({ params }: { params: Promise<{ id: string }> 
               onClick={() => {
                 if (!track.path) return;
                 if (confirm(`Apagar "${track.title}" do servidor? O arquivo sai do NAS.`)) {
-                  apagar.mutate({ path: track.path, alvo: "faixa" });
+                  apagar.mutate({ paths: [track.path], alvo: "faixa" });
                 }
               }}
               disabled={!track.path || apagar.isPending}
