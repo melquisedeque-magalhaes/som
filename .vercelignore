@@ -1,4 +1,5 @@
-# O gateway roda na SUA rede, não na Vercel — subir de graça só faria o build
-# compilar TypeScript sem as dependências dele e falhar.
-gateway
-docs
+# Barra inicial é obrigatória: sem ela o padrão casa QUALQUER pasta com esse
+# nome em qualquer nível — `gateway` sozinho excluía também `src/lib/gateway/`,
+# que é código do app, e o build morria com "Can't resolve @/lib/gateway/client".
+/gateway
+/docs
